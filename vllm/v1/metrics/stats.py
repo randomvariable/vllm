@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import vllm.envs as envs
 from vllm.compilation.cuda_graph import CUDAGraphStat
 from vllm.logger import init_logger
+from vllm.v1.metrics.b12x_row_cache import B12xRowCacheStats
 from vllm.v1.metrics.cache_hit_source import CacheHitSource
 from vllm.v1.metrics.iteration_workload import QueuedWorkload, ScheduledWorkload
 from vllm.v1.metrics.perf import PerfStats
@@ -265,6 +266,10 @@ class SchedulerStats:
     cudagraph_stats: CUDAGraphStat | None = None
 
     perf_stats: PerfStats | None = None
+
+    # B12X disk row-cache and advisory prefetch counters, relayed from the
+    # worker that ran the step; None when no model state holds disk tables.
+    b12x_row_cache_stats: B12xRowCacheStats | None = None
 
 
 @dataclass(slots=True)
