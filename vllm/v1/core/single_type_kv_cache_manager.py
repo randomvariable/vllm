@@ -280,6 +280,16 @@ class SingleTypeKVCacheManager(ABC):
             and num_local_computed_tokens % self.block_size != 0
         )
 
+    def prepare_boundary_replay(self, request_id: str, num_tokens: int) -> None:
+        """Protect a full tail page whose last row is replayed by MTP."""
+        assert num_tokens > 0 and num_tokens % self.block_size == 0
+        block_idx = num_tokens // self.block_size - 1
+        self._partial_hit_reqs[request_id] = (
+            block_idx,
+            self.req_to_blocks[request_id][block_idx],
+        )
+        self.num_cached_block[request_id] = block_idx
+
     def get_num_blocks_to_reserve(self, request_id: str, num_tokens: int) -> int | None:
         """Return a reservation, or None to use the allocation-based admission check."""
         return None
@@ -1862,9 +1872,15 @@ class MambaManager(SingleTypeKVCacheManager):
     @dataclass(frozen=True, slots=True)
     class Params(SingleTypeKVCacheManager.Params):
         enable_prefix_caching: bool = False
+        mamba_cache_mode: str = "none"
         num_speculative_blocks: int = 0
         num_prefill_checkpoint_blocks: int = 0
         prefill_checkpoint_alignment: int | None = None
+
+        def __post_init__(self) -> None:
+            # Align mode is the fork's spelling of mamba prefix caching.
+            if self.mamba_cache_mode == "align" and not self.enable_prefix_caching:
+                object.__setattr__(self, "enable_prefix_caching", True)
 
     block_table_token_alignment: ClassVar[int | None] = None
 
@@ -1929,6 +1945,7 @@ class MambaManager(SingleTypeKVCacheManager):
             "Mamba prefix caching requires a group built with prefix caching"
         )
         self.prefix_caching = params.enable_prefix_caching
+        self.mamba_cache_mode = params.mamba_cache_mode
         self.num_speculative_blocks: int = params.num_speculative_blocks
         self.prefill_checkpoint_alignment = params.prefill_checkpoint_alignment
         self.has_prefill_checkpoint_blocks = (
@@ -2510,6 +2527,11 @@ class MambaManager(SingleTypeKVCacheManager):
         *,
         replay_boundaries: Sequence[int],
     ) -> None:
+        if request.use_boundary_checkpoints:
+            if self.mamba_cache_mode == "align":
+                self._req_chunk_ranges.pop(request.request_id, None)
+            self.num_cached_block[request.request_id] = num_tokens // self.block_size
+            return
         if self.prefix_caching:
             chunk_range = self._req_chunk_ranges.pop(request.request_id, None)
             if chunk_range is not None:
@@ -2571,6 +2593,8 @@ class MambaManager(SingleTypeKVCacheManager):
     def cache_blocks_on_free(self, request: Request) -> None:
         """Cache the held latest decode-crossed boundary state and deprioritize
         superseded states."""
+        if request.use_boundary_checkpoints:
+            return
         if self.keep_decode_resume_state:
             blocks = self.req_to_blocks.get(request.request_id, [])
             idx = self._decode_resume_block_idx(

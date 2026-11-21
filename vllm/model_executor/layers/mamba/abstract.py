@@ -98,6 +98,7 @@ class MambaBase(AttentionLayerBase):
         return MambaManager.layer_config(
             spec,
             enable_prefix_caching=vllm_config.cache_config.enable_prefix_caching,
+            mamba_cache_mode=vllm_config.cache_config.mamba_cache_mode,
             num_speculative_blocks=get_mamba_num_speculative_blocks(vllm_config),
             num_prefill_checkpoint_blocks=int(checkpoint_alignment is not None),
             prefill_checkpoint_alignment=checkpoint_alignment,

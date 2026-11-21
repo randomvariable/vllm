@@ -75,8 +75,10 @@ from vllm.config import (
 from vllm.config.cache import (
     CacheDType,
     KVOffloadingBackend,
+    MambaCacheMode,
     MambaDType,
     PrefixCachingHashAlgo,
+    RecurrentCheckpointPolicy,
 )
 from vllm.config.device import Device
 from vllm.config.kernel import (
@@ -582,6 +584,9 @@ class EngineArgs:
     prefix_cache_retention_interval: int | None = get_field(
         CacheConfig, "prefix_cache_retention_interval"
     )
+    recurrent_checkpoint_policy: RecurrentCheckpointPolicy = (
+        CacheConfig.recurrent_checkpoint_policy
+    )
     disable_sliding_window: bool = ModelConfig.disable_sliding_window
     offload_backend: str = OffloadConfig.offload_backend
     cpu_offload_gb: float = UVAOffloadConfig.cpu_offload_gb
@@ -813,6 +818,7 @@ class EngineArgs:
     mamba_cache_dtype: MambaDType = CacheConfig.mamba_cache_dtype
     mamba_ssm_cache_dtype: MambaDType = CacheConfig.mamba_ssm_cache_dtype
     mamba_block_size: int | None = get_field(CacheConfig, "mamba_block_size")
+    mamba_cache_mode: MambaCacheMode | None = None
     prefix_match_unit: int | None = get_field(CacheConfig, "prefix_match_unit")
     enable_mamba_shared_prefix_checkpoint: bool = (
         CacheConfig.enable_mamba_shared_prefix_checkpoint
@@ -1432,6 +1438,10 @@ class EngineArgs:
             **cache_kwargs["prefix_cache_retention_interval"],
         )
         cache_group.add_argument(
+            "--recurrent-checkpoint-policy",
+            **cache_kwargs["recurrent_checkpoint_policy"],
+        )
+        cache_group.add_argument(
             "--kv-cache-dtype-skip-layers", **cache_kwargs["kv_cache_dtype_skip_layers"]
         )
         cache_group.add_argument(
@@ -1445,6 +1455,9 @@ class EngineArgs:
         )
         cache_group.add_argument(
             "--mamba-ssm-cache-dtype", **cache_kwargs["mamba_ssm_cache_dtype"]
+        )
+        cache_group.add_argument(
+            "--mamba-cache-mode", **cache_kwargs["mamba_cache_mode"]
         )
         cache_group.add_argument(
             "--mamba-block-size", **cache_kwargs["mamba_block_size"]
@@ -2359,6 +2372,7 @@ class EngineArgs:
             enable_prefix_caching=self.enable_prefix_caching,
             prefix_caching_hash_algo=self.prefix_caching_hash_algo,
             prefix_cache_retention_interval=self.prefix_cache_retention_interval,
+            recurrent_checkpoint_policy=self.recurrent_checkpoint_policy,
             kv_cache_dtype_skip_layers=self.kv_cache_dtype_skip_layers,
             kv_sharing_fast_prefill=self.kv_sharing_fast_prefill,
             swa_bounded_replay=self.swa_bounded_replay,
@@ -2374,6 +2388,9 @@ class EngineArgs:
             kv_offloading_size=self.kv_offloading_size,
             kv_offloading_backend=self.kv_offloading_backend,
         )
+        if self.mamba_cache_mode is not None:
+            # An explicit mode wins over the auto-align in MambaModelConfig.
+            cache_config.mamba_cache_mode = self.mamba_cache_mode
 
         # TurboQuant and UltraQuant both keep boundary attention layers at the
         # native dtype, and compute those layers the same way.

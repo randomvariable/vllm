@@ -1091,6 +1091,9 @@ def _max_memory_usage_bytes_from_groups(
         group.max_allocated_blocks_per_request(vllm_config) for group in kv_cache_groups
     )
 
+    from vllm.v1.core.kv_cache_utils import _request_boundary_reserve_blocks
+
+    total_blocks += _request_boundary_reserve_blocks(vllm_config, len(kv_cache_groups))
     return bytes_per_block * total_blocks
 
 

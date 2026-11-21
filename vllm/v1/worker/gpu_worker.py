@@ -1152,6 +1152,11 @@ class Worker(WorkerBase):
         ):
             self.model_runner._init_kv_zero_meta()
 
+    def wait_for_boundary_checkpoint_copies(self) -> None:
+        state = self.model_runner.boundary_checkpoint_state
+        if state is not None:
+            state.wait_for_copies()
+
     def extensible_kv_cache_unsupported_reason(self) -> str | None:
         # Every rank must reach the same decision: one that keeps the feature
         # would wait in the block-count all-reduces for one that dropped it.

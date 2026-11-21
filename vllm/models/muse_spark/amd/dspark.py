@@ -192,6 +192,8 @@ class MuseSparkDSparkModel(DFlashQwen3Model):
             zero_centered_gamma=config.norm_zero_centered_gamma,
         )
         head_quantization = vllm_config.speculative_config.draft_lm_head_quantization
+        if head_quantization == "none":
+            head_quantization = None
         self.markov_head = DSparkMarkovHead(
             config.vocab_size,
             config.draft_vocab_size,
@@ -360,6 +362,8 @@ class MuseSparkDSparkForCausalLM(Qwen3DSparkForCausalLM):
             start_layer_id=target_layer_num,
         )
         lm_head_quantization = vllm_config.speculative_config.draft_lm_head_quantization
+        if lm_head_quantization == "none":
+            lm_head_quantization = None
         self.lm_head = ParallelLMHead(
             self.config.draft_vocab_size,
             self.config.hidden_size,

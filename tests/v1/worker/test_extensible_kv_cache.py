@@ -1028,3 +1028,53 @@ def test_drafter_capture_writes_kv_only_to_the_null_block(
         speculative_config={"method": "mtp", "num_speculative_tokens": 3},
     ) as runner:
         runner.generate_greedy(["The capital of France is"], max_tokens=16)
+
+
+def test_extend_rebinds_boundary_checkpoint_state(monkeypatch):
+    """The connector rebuilt at the final size binds the boundary state, as
+    `initialize_kv_cache` does; LMCache's recurrent-checkpoint connector only
+    creates its transfer worker in that bind."""
+    state = object()
+    bound = []
+
+    class FakeConnector:
+        def bind_boundary_checkpoint_state(self, value):
+            bound.append(value)
+
+    class FakeCache:
+        num_committed_blocks = 4
+        physical_bytes = 0
+
+        def committed_kv_cache_tensors(self, *args):
+            return []
+
+        def commit(self, *args, **kwargs):
+            pass
+
+        def committed_views(self, *args):
+            return None
+
+    monkeypatch.setattr(
+        extensible_kv_cache, "ensure_kv_transfer_initialized", lambda *a: None
+    )
+    monkeypatch.setattr(extensible_kv_cache, "has_kv_transfer_group", lambda: False)
+    monkeypatch.setattr(
+        extensible_kv_cache, "registers_kv_cache_memory", lambda *a: False
+    )
+    monkeypatch.setattr(
+        extensible_kv_cache, "get_kv_connector", lambda *a: FakeConnector()
+    )
+    runner = SimpleNamespace(
+        extensible_kv_cache=FakeCache(),
+        vllm_config=SimpleNamespace(),
+        cache_config=SimpleNamespace(get_resolved_kv_cache_layout=lambda: None),
+        kv_cache_config=SimpleNamespace(num_blocks=0),
+        compilation_config=SimpleNamespace(static_forward_context={}),
+        kernel_block_sizes=[],
+        kv_caches_by_layer={},
+        boundary_checkpoint_state=state,
+    )
+    extensible_kv_cache.extend_kv_cache(
+        runner, SimpleNamespace(num_blocks=0, kv_cache_tensors=[]), 4
+    )
+    assert bound == [state]

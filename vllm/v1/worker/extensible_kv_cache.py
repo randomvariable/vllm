@@ -594,6 +594,12 @@ def extend_kv_cache(
     runner.kv_connector = get_kv_connector(
         runner.vllm_config, runner.kv_caches_by_layer
     )
+    # As in `initialize_kv_cache`: the rebuilt connector binds its checkpoint
+    # page transfer to the boundary state here, not in register_kv_caches.
+    if runner.boundary_checkpoint_state is not None:
+        runner.kv_connector.bind_boundary_checkpoint_state(
+            runner.boundary_checkpoint_state
+        )
 
 
 def measure_kv_cache_bytes(
