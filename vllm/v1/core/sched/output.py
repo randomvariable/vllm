@@ -4,7 +4,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from vllm.multimodal.utils import strip_covered_mm_data
 from vllm.utils.gc_utils import untrack_long_lists
@@ -348,6 +348,11 @@ class SchedulerOutput:
     # when the step schedules no tokens but frees encoder cache entries.
     encoder_cache_events: "list[ECCacheEvent] | None" = None
     encoder_cache_epoch: int = 0
+    compute_service_class: Literal["decode", "prefill"] | None = None
+    compute_contention: bool = False
+    compute_timing_enabled: bool = False
+    compute_service_tokens: int = 0
+    compute_dispatch_time: float | None = None
 
     @classmethod
     def make_empty(cls) -> "SchedulerOutput":
