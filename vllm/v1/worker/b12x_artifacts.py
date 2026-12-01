@@ -63,7 +63,7 @@ class WinnerArtifactExchange:
                     data = None
                     if (
                         key in self._offered
-                        and suffix in (".o", ".json")
+                        and suffix == ".o"
                         and type(offset) is int
                         and offset >= 0
                         and self.cache.has(key)
@@ -111,28 +111,25 @@ class WinnerArtifactExchange:
             if self.cache.has(key):
                 continue
             try:
-                # One deadline for the entire pair, including a slow peer that
-                # keeps supplying partial chunks. A failed peer is not retried.
+                # The compiled object is the whole artifact. One deadline covers
+                # it, including a slow peer that keeps supplying partial chunks.
+                # A failed peer is not retried.
                 deadline = time.monotonic() + self._timeout
                 with self.cache.stage(key) as staged:
                     received = 0
-                    for suffix in (".json", ".o"):
-                        with (staged / (key + suffix)).open("wb") as stream:
-                            while True:
-                                data = self._chunk(
-                                    source, key, suffix, stream.tell(), deadline
-                                )
-                                if data is None:
-                                    raise FileNotFoundError(key)
-                                if (
-                                    not isinstance(data, bytes)
-                                    or len(data) > _CHUNK_BYTES
-                                ):
-                                    raise ValueError("invalid artifact chunk")
-                                stream.write(data)
-                                received += len(data)
-                                if len(data) < _CHUNK_BYTES:
-                                    break
+                    with (staged / (key + ".o")).open("wb") as stream:
+                        while True:
+                            data = self._chunk(
+                                source, key, ".o", stream.tell(), deadline
+                            )
+                            if data is None:
+                                raise FileNotFoundError(key)
+                            if not isinstance(data, bytes) or len(data) > _CHUNK_BYTES:
+                                raise ValueError("invalid artifact chunk")
+                            stream.write(data)
+                            received += len(data)
+                            if len(data) < _CHUNK_BYTES:
+                                break
                     if self.cache.publish(key, staged):
                         self.fetched += 1
                         self.bytes_received += received
