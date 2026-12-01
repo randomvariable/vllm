@@ -25,6 +25,34 @@ if TYPE_CHECKING:
 _PKG = "vllm.v1.worker.gpu.spec_decode"
 
 
+def resolve_draft_max_model_len(
+    draft: "ModelConfig",
+    *,
+    target_max_model_len: int,
+    spec_max_model_len: int | None,
+    shares_target_positions: bool,
+) -> int:
+    """The draft's max_model_len: its own, raised to the target's when a
+    shared-position YaRN draft's rotary cache already covers the target."""
+    from vllm.config import SpeculativeConfig
+    from vllm.config.speculative import _yarn_cache_positions
+
+    draft_max_model_len = draft.max_model_len
+    if shares_target_positions:
+        positions = _yarn_cache_positions(draft.hf_text_config)
+        if (
+            positions is not None
+            and draft_max_model_len < target_max_model_len <= positions
+        ):
+            # YaRN sizes the rotary cache from original * factor, so it covers
+            # the target's positions even though max_position_embeddings stays
+            # target-only (#63909).
+            draft_max_model_len = target_max_model_len
+    return SpeculativeConfig._maybe_override_draft_max_model_len(
+        spec_max_model_len, draft_max_model_len, target_max_model_len
+    )
+
+
 class SpeculatorConfig:
     """Configuration of a kind of speculator.
 
@@ -287,12 +315,11 @@ class DraftModelSpeculatorConfig(SpeculatorConfig):
                 spec.target_parallel_config, spec.draft_decode_context_parallel_size
             )
         )
-        spec.draft_model_config.max_model_len = (
-            SpeculativeConfig._maybe_override_draft_max_model_len(
-                spec.max_model_len,
-                spec.draft_model_config.max_model_len,
-                target.max_model_len,
-            )
+        spec.draft_model_config.max_model_len = resolve_draft_max_model_len(
+            spec.draft_model_config,
+            target_max_model_len=target.max_model_len,
+            spec_max_model_len=spec.max_model_len,
+            shares_target_positions=config_cls.shares_target_positions,
         )
         # From the final draft config, so EP agrees with its expert count.
         spec.draft_parallel_config = SpeculativeConfig.create_draft_parallel_config(
